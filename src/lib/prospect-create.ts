@@ -92,9 +92,10 @@ export async function createProspectGuide(input: unknown, opts: { internalLabel?
     } },
     { type: "LOCAL_RECS" as const, title: "Local Recommendations", order: 5, content: { places } },
     { type: "CONTACT" as const, title: "Contact", order: 6, content: { phone: str(contact.phone, 40), label: str(contact.label, 80) } },
-    { type: "PARKING" as const, title: "Parking", order: 7, content: {
+    // No parking info from the agent ≠ "no parking": leave the section out instead of telling guests there is none
+    ...(typeof parking.available === "boolean" || str(parking.notes) ? [{ type: "PARKING" as const, title: "Parking", order: 7, content: {
       available: parking.available === true, parkingType: str(parking.parkingType, 30), paid: parking.paid === true, notes: str(parking.notes),
-    } },
+    } }] : []),
     ...(str(ai.body, 5000) ? [{ type: "AI_CONTEXT" as const, title: "AI context", order: 8, content: { body: str(ai.body, 5000) } }] : []),
     ...unitsSection,
   ];
