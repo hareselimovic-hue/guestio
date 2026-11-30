@@ -152,24 +152,38 @@ export default async function GuestPage({
   if (!isProspect) return view;
 
   const prospectToken = property.prospectToken!;
+  // Claim bar stays on screen the whole time: fixed just above GuestView's bottom tab bar
+  // (~3.75rem + safe area), hidden on the Assistant tab so it doesn't cover the chat input.
+  // pb-20 on the wrapper leaves room so the bar never permanently hides the end of the guide.
   return (
-    <>
+    <div className="group/prospect pb-20 bg-canvas">
       {isProspectLink && <ProspectTracker token={prospectToken} />}
-      <div className="bg-navy text-white px-4 py-3">
-        <div className="max-w-2xl mx-auto flex flex-col sm:flex-row sm:items-center gap-3">
-          <p className="text-sm leading-snug flex-1">
-            <strong>Ovaj vodič smo pripremili za vas.</strong> Trenutno je vidljiv samo vama. Ako vam se sviđa,
-            preuzmite ga, doradite i nastavite koristiti, prvih 30 dana besplatno.
+      {view}
+      <div
+        className="fixed inset-x-0 z-40 px-3 pointer-events-none bottom-[calc(4.25rem+env(safe-area-inset-bottom))] group-has-[[data-embedded-chat]]/prospect:hidden"
+        role="region"
+        aria-label="Preuzmite vodič"
+      >
+        <div
+          className="pointer-events-auto max-w-2xl mx-auto flex items-center gap-3 bg-white text-navy border border-line border-l-4 border-l-orange rounded-xl shadow-[0_6px_24px_rgba(15,47,97,0.22)] pl-3 pr-2 py-2"
+          style={{ fontFamily: "Inter, system-ui, sans-serif" }}
+        >
+          <p className="flex-1 min-w-0 text-[13px] leading-snug">
+            <span className="block font-semibold truncate">
+              Ovaj vodič je napravljen za {property.name}.
+            </span>
+            <span className="block text-[11px] text-ink-2">
+              Vidljiv samo vama · prvih 30 dana besplatno · <span className="font-semibold text-navy">SmartStay</span>
+            </span>
           </p>
           <Link
             href={prospectClaimPath(prospectToken)}
-            className="shrink-0 text-center bg-orange hover:bg-orange-dark text-white text-sm font-semibold rounded-lg px-4 py-2.5"
+            className="shrink-0 text-center bg-orange hover:bg-orange-dark text-white text-[13px] font-semibold rounded-lg px-3 py-2 leading-tight"
           >
-            Preuzmi vodič →
+            Preuzmi<br className="sm:hidden" /> vodič →
           </Link>
         </div>
       </div>
-      {view}
-    </>
+    </div>
   );
 }

@@ -145,6 +145,7 @@ export default function GuestChat({ propertySlug, token, lang, hideLauncher, ope
       {/* Chat panel */}
       {open && (
         <div ref={panelRef}
+          data-embedded-chat={embedded ? "" : undefined}
           className={embedded
             ? "fixed top-0 left-0 right-0 z-30 bg-white flex flex-col overflow-hidden bottom-[calc(4rem+env(safe-area-inset-bottom))]"
             : "fixed bottom-0 left-0 right-0 sm:left-auto sm:right-6 sm:bottom-6 sm:w-[360px] z-50 bg-white sm:rounded-2xl shadow-2xl border border-[#EDEDE9] flex flex-col overflow-hidden"}
