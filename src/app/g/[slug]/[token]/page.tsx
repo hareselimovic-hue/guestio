@@ -147,6 +147,7 @@ export default async function GuestPage({
       checkIn={guestLink?.checkIn?.toISOString() ?? null}
       checkOut={guestLink?.checkOut?.toISOString() ?? null}
       token={isProspectLink ? "preview" : token}
+      bottomInset={isProspect}
     />
   );
   if (!isProspect) return view;
@@ -154,9 +155,9 @@ export default async function GuestPage({
   const prospectToken = property.prospectToken!;
   // Claim bar stays on screen the whole time: fixed just above GuestView's bottom tab bar
   // (~3.75rem + safe area), hidden on the Assistant tab so it doesn't cover the chat input.
-  // pb-20 on the wrapper leaves room so the bar never permanently hides the end of the guide.
+  // GuestView gets bottomInset so its content (incl. the Home CTA) ends above the bar.
   return (
-    <div className="group/prospect pb-20 bg-canvas">
+    <div className="group/prospect">
       {isProspectLink && <ProspectTracker token={prospectToken} />}
       {view}
       <div

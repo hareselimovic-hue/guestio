@@ -263,6 +263,8 @@ interface Props {
   registrationEnabled?: boolean;
   /** Only for properties of kind HOTEL */
   hotel?: { roomNumber: string | null; reviewUrl: string | null; announcements: HotelAnnouncementItem[]; services: HotelServiceItem[] } | null;
+  /** Outreach (prospect) guide: a claim bar sits above the tab bar, so content needs extra bottom room */
+  bottomInset?: boolean;
 }
 
 const LANGUAGES = [
@@ -281,7 +283,7 @@ function getContent(section: Section, lang: string): Record<string, unknown> {
   return (t?.content ?? section.content) as Record<string, unknown>;
 }
 
-export default function GuestView({ property, sections, guestName, checkIn, checkOut, token, registrationEnabled = false, hotel = null }: Props) {
+export default function GuestView({ property, sections, guestName, checkIn, checkOut, token, registrationEnabled = false, hotel = null, bottomInset = false }: Props) {
   const [lang, setLang] = useState("EN");
   const registrationHref = `/g/${property.slug}/registration?from=${token}`;
   const [registrationSent, setRegistrationSent] = useState(false);
@@ -392,7 +394,7 @@ export default function GuestView({ property, sections, guestName, checkIn, chec
 
   return (
     // Home fills exactly one screen (announcement bar included); other tabs scroll above the tab bar
-    <div className={tab === "home" ? "min-h-svh flex flex-col bg-canvas" : "min-h-screen bg-canvas pb-20"} style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+    <div className={tab === "home" ? "min-h-svh flex flex-col bg-canvas" : `min-h-screen bg-canvas ${bottomInset ? "pb-40" : "pb-20"}`} style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
 
       {/* ── HOTEL ANNOUNCEMENTS ── */}
       {hotel && <HotelAnnouncements items={hotel.announcements} lang={lang} />}
@@ -408,7 +410,7 @@ export default function GuestView({ property, sections, guestName, checkIn, chec
           <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#0B1730] via-[#0B1730]/90 to-transparent" />
           {hasTranslations && <div className="absolute top-4 right-4 z-20">{langPicker(false)}</div>}
 
-          <div className="relative z-10 flex-1 flex flex-col gap-6 w-full max-w-lg mx-auto px-5 pt-16 pb-[calc(5rem+env(safe-area-inset-bottom))] text-white">
+          <div className={`relative z-10 flex-1 flex flex-col gap-6 w-full max-w-lg mx-auto px-5 pt-16 ${bottomInset ? "pb-[calc(10rem+env(safe-area-inset-bottom))]" : "pb-[calc(5rem+env(safe-area-inset-bottom))]"} text-white`}>
             {/* headline centred in the free space above the cards */}
             <div className="flex-1 flex flex-col justify-center text-center">
               <div className="self-center inline-block bg-white/15 backdrop-blur-sm text-white/90 text-[11px] font-medium px-3 py-1 rounded-full mb-3 tracking-wide">
