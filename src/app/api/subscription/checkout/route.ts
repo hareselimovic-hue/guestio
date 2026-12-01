@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getAccountPrice } from "@/lib/account-price";
 import { createDebitTransaction } from "@/lib/bankart";
+import { REGISTER_PREFIX } from "@/lib/card-renewal";
 
 export const dynamic = "force-dynamic";
 
@@ -34,9 +35,13 @@ export async function PUT(req: NextRequest) {
 }
 
 // Create a Bankart debit transaction for a monthly subscription renewal.
-export async function POST() {
+export async function POST(req: NextRequest) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // Body is optional (older clients send none): { saveCard: true } = store the card for monthly auto-renewal
+  const body = (await req.json().catch(() => null)) as { saveCard?: unknown } | null;
+  const saveCard = body?.saveCard === true;
 
   const subscription = await prisma.subscription.findUnique({ where: { userId: session.user.id } });
   if (!subscription?.billingName || !subscription.billingAddress || !subscription.billingCity || !subscription.billingPostcode) {
@@ -45,7 +50,7 @@ export async function POST() {
 
   // Apartments by count + each hotel by its room package (same prices as smartstay.ba)
   const price = await getAccountPrice(session.user.id);
-  const merchantTransactionId = `SUB-${session.user.id}-${Date.now()}`;
+  const merchantTransactionId = `${saveCard ? REGISTER_PREFIX : "SUB-"}${session.user.id}-${Date.now()}`;
 
   await prisma.payment.create({
     data: {
@@ -72,6 +77,7 @@ export async function POST() {
       callbackUrl: `${appUrl}/api/subscription/checkout/callback`,
       description: `SmartStay pretplata — ${price.label}`.slice(0, 120),
       language: "bs",
+      withRegister: saveCard,
       customer: {
         email: session.user.email,
         firstName: subscription.billingName.split(" ")[0],

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyCallbackSignature } from "@/lib/bankart";
-import { addDays, issueInvoice, RENEWAL_DAYS, sendInvoiceEmails } from "@/lib/billing";
+import { cardLabelFromCallback, verifyCallbackSignature } from "@/lib/bankart";
+import { REGISTER_PREFIX, saveRegisteredCard, settleCardPayment } from "@/lib/card-renewal";
 
 export const dynamic = "force-dynamic";
 
@@ -77,34 +77,17 @@ export async function POST(req: NextRequest) {
     return ack();
   }
 
-  const paidAt = new Date();
+  // Claims the PENDING row atomically (duplicate callbacks / the cron's own FINISHED handling can't
+  // extend twice), extends the subscription and sends the invoice.
+  const period = await settleCardPayment(payment.id, bankartUuid);
 
-  // Claim the PENDING row atomically so duplicate/concurrent callbacks can't extend twice.
-  const period = await prisma.$transaction(async (tx) => {
-    const claimed = await tx.payment.updateMany({
-      where: { id: payment.id, status: "PENDING" },
-      data: { status: "SUCCESS", paidAt, bankartUuid },
-    });
-    if (claimed.count === 0) return null;
-
-    const current = await tx.subscription.findUnique({ where: { userId: payment.userId } });
-    const base = current && current.validUntil > paidAt ? current.validUntil : paidAt;
-    const validUntil = addDays(base, RENEWAL_DAYS);
-
-    await tx.subscription.update({ where: { userId: payment.userId }, data: { validUntil } });
-    return { from: base, to: validUntil };
-  });
-
-  if (!period) {
-    return ack();
-  }
-
-  // Invoice PDF to the customer + accounting copy marked "PLAĆENO KARTIČNO"
-  try {
-    const invoice = await issueInvoice(payment.id, period);
-    await sendInvoiceEmails(invoice.id);
-  } catch (err) {
-    console.error("[bankart callback] invoice failed:", err);
+  // First payment with "automatska naplata" ticked: its uuid is the registration for later charges
+  if (period && bankartUuid && merchantTransactionId.startsWith(REGISTER_PREFIX)) {
+    try {
+      await saveRegisteredCard(payment.userId, bankartUuid, cardLabelFromCallback(payload));
+    } catch (err) {
+      console.error("[bankart callback] saving card failed:", err);
+    }
   }
 
   return ack();
