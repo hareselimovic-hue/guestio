@@ -23,18 +23,25 @@ function daysBetween(fromDay: string, toDay: string): number {
 }
 
 /**
- * Marks a PENDING card payment as paid, extends the subscription by RENEWAL_DAYS and sends the invoice.
- * Idempotent: the PENDING row is claimed atomically, so the Bankart callback and the cron's synchronous
+ * Marks a PENDING (or FAILED, if the bank later confirms OK) card payment as paid, extends the
+ * subscription by RENEWAL_DAYS and sends the invoice.
+ * Idempotent: the row is claimed atomically, so the Bankart callback and the cron's synchronous
  * FINISHED response can both call it and only one extends. Returns the paid period, or null if already settled.
  */
 export async function settleCardPayment(paymentId: string, bankartUuid: string | null) {
   const paidAt = new Date();
   const settled = await prisma.$transaction(async (tx) => {
+    // Bank said OK = money taken = must extend, even if we had marked the row FAILED (e.g. a sync
+    // decline/error followed by a late OK). SUCCESS never matches, so this stays idempotent.
+    const before = await tx.payment.findUnique({ where: { id: paymentId }, select: { status: true } });
     const claimed = await tx.payment.updateMany({
-      where: { id: paymentId, status: "PENDING" },
+      where: { id: paymentId, status: { in: ["PENDING", "FAILED"] } },
       data: { status: "SUCCESS", paidAt, ...(bankartUuid && { bankartUuid }) },
     });
     if (claimed.count === 0) return null;
+    if (before?.status === "FAILED") {
+      console.warn("[card-renewal] OK callback for FAILED payment, settling", paymentId);
+    }
 
     const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
     const current = await tx.subscription.findUnique({ where: { userId: payment.userId } });
@@ -153,6 +160,9 @@ export async function runCardRenewals({ dryRun = false } = {}) {
     });
 
     let result: string;
+    // Only the path that flips this payment PENDING → FAILED sends the failure email (the Bankart
+    // callback may race us and mark it FAILED/SUCCESS first — then it owns the outcome).
+    let markedFailed = false;
     try {
       const charge = await chargeSavedCard({
         merchantTransactionId,
@@ -169,17 +179,20 @@ export async function runCardRenewals({ dryRun = false } = {}) {
         await prisma.payment.update({ where: { id: payment.id }, data: { bankartUuid: charge.uuid } });
         result = "pending (callback settles)";
       } else {
-        await prisma.payment.updateMany({ where: { id: payment.id, status: "PENDING" }, data: { status: "FAILED", bankartUuid: charge.uuid } });
+        const failed = await prisma.payment.updateMany({ where: { id: payment.id, status: "PENDING" }, data: { status: "FAILED", bankartUuid: charge.uuid } });
+        markedFailed = failed.count > 0;
         result = `declined: ${charge.error}`;
       }
     } catch (err) {
-      await prisma.payment.updateMany({ where: { id: payment.id, status: "PENDING" }, data: { status: "FAILED" } });
-      result = `error: ${String(err)}`;
-      console.error("[card-renewal] charge failed:", merchantTransactionId, err);
+      // Timeout/network error: the bank may still have charged. Leave the payment PENDING (the inFlight
+      // check above blocks a second charge) — the Bankart callback decides: OK → settle, ERROR → FAILED
+      // (+ failure email on the last attempt). No failure email from here.
+      result = `error (pending, callback decides): ${String(err)}`;
+      console.error("[card-renewal] charge call failed, left PENDING for callback:", merchantTransactionId, err);
     }
 
     if (result.startsWith("declined") || result.startsWith("error")) {
-      if (attempt >= MAX_AUTO_RENEW_ATTEMPTS) {
+      if (attempt >= MAX_AUTO_RENEW_ATTEMPTS && markedFailed) {
         await notifyFinalFailure(s.user.email, s.user.name, price.total, appUrl).catch((err) =>
           console.error("[card-renewal] failure email failed:", err),
         );
@@ -191,7 +204,7 @@ export async function runCardRenewals({ dryRun = false } = {}) {
   return { today, dryRun, outcomes };
 }
 
-async function notifyFinalFailure(email: string, name: string, amount: number, appUrl: string) {
+export async function notifyFinalFailure(email: string, name: string, amount: number, appUrl: string) {
   const resend = new Resend(process.env.RESEND_API_KEY);
   const from = process.env.RESEND_FROM_EMAIL ?? "noreply@smartstay.ba";
   const firstName = name.trim().split(/\s+/)[0] ?? "";

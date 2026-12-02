@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { cardLabelFromCallback, verifyCallbackSignature } from "@/lib/bankart";
-import { REGISTER_PREFIX, saveRegisteredCard, settleCardPayment } from "@/lib/card-renewal";
+import {
+  MAX_AUTO_RENEW_ATTEMPTS,
+  notifyFinalFailure,
+  RECURRING_PREFIX,
+  REGISTER_PREFIX,
+  saveRegisteredCard,
+  settleCardPayment,
+} from "@/lib/card-renewal";
 
 export const dynamic = "force-dynamic";
 
@@ -58,11 +65,33 @@ export async function POST(req: NextRequest) {
   }
 
   if (result !== "OK") {
-    await prisma.payment.updateMany({
+    const failed = await prisma.payment.updateMany({
       where: { id: payment.id, status: "PENDING" },
       data: { status: "FAILED", bankartUuid },
     });
     console.warn("[bankart callback] payment failed:", merchantTransactionId, payload.code, payload.message);
+
+    // Async decline of the last automatic charge in the period → same "naplata nije uspjela" email as
+    // the cron's synchronous path. Only if THIS call flipped PENDING → FAILED (count 1), so duplicate
+    // callbacks or the cron having already marked it FAILED (and emailed) can't send it twice.
+    if (failed.count > 0 && merchantTransactionId.startsWith(RECURRING_PREFIX)) {
+      try {
+        const sub = await prisma.subscription.findUnique({
+          where: { userId: payment.userId },
+          select: { validUntil: true, autoRenewFor: true, autoRenewAttempts: true, user: { select: { email: true, name: true } } },
+        });
+        if (
+          sub &&
+          sub.autoRenewAttempts >= MAX_AUTO_RENEW_ATTEMPTS &&
+          sub.autoRenewFor?.getTime() === sub.validUntil.getTime()
+        ) {
+          const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://app.smartstay.ba";
+          await notifyFinalFailure(sub.user.email, sub.user.name, payment.amount, appUrl);
+        }
+      } catch (err) {
+        console.error("[bankart callback] failure email failed:", err);
+      }
+    }
     return ack();
   }
 
