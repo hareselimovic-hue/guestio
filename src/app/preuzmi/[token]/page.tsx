@@ -106,7 +106,7 @@ function ClaimPage() {
             <p className="text-sm text-ink-2 text-center mb-1">Digitalni vodič za</p>
             <h1 className="text-xl font-bold text-ink text-center mb-5">{info.name}</h1>
             <ul className="text-sm text-ink-2 space-y-2 mb-6 leading-relaxed">
-              <li>✓ Vodič prelazi na vaš nalog i ostaje na istom linku.</li>
+              <li>✓ Vodič prelazi na vaš nalog sa svim sadržajem.</li>
               <li>✓ Dopunite ono što nismo mogli znati ({hotel ? "WiFi, vrijeme doručka, usluge" : "WiFi, preuzimanje ključa"}) i šaljite ga gostima.</li>
               <li>✓ Prvih 30 dana besplatno i bez obaveze.</li>
             </ul>

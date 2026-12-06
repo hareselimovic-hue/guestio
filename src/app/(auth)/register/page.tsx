@@ -1,9 +1,10 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { signUp } from "@/lib/auth-client";
+import { trackProspect } from "@/components/ProspectTracker";
 import { HOTELS_PUBLIC } from "@/lib/features";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,23 +29,52 @@ function RegisterForm() {
   const showTypeChoice = HOTELS_PUBLIC && !isInvite;
   const isHotel = showTypeChoice ? accountType === "HOTEL" : !isInvite && searchParams.get("type") === "hotel";
   const [error, setError] = useState("");
+  const [userExists, setUserExists] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  // Only same-site paths — never an external URL from the query string
+  const redirect =
+    redirectPath.startsWith("/") && !redirectPath.startsWith("//") && !redirectPath.includes("\\") ? redirectPath : null;
+
+  // Owner claiming a ready-made outreach guide (/preuzmi/<token>): the form speaks Bosnian and names the guide
+  const claimToken = redirectPath.match(/^\/preuzmi\/([^/?#]+)/)?.[1] ?? null;
+  const bs = claimToken !== null;
+  const [guideName, setGuideName] = useState("");
+  useEffect(() => {
+    if (!claimToken) return;
+    fetch(`/api/prospects/claim/${claimToken}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { name?: string } | null) => { if (d?.name) setGuideName(d.name); })
+      .catch(() => {});
+  }, [claimToken]);
+
+  // Existing users sign in instead and come back to the same place (the claim page takes the guide over)
+  const loginParams = new URLSearchParams();
+  if (redirect) loginParams.set("redirect", redirect);
+  if (email) loginParams.set("email", email);
+  const loginQuery = loginParams.toString();
+  const loginHref = loginQuery ? `/login?${loginQuery}` : "/login";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setUserExists(false);
     setLoading(true);
-
-    // Only same-site paths — never an external URL from the query string
-    const redirectParam = searchParams.get("redirect");
-    const redirect = redirectParam?.startsWith("/") && !redirectParam.startsWith("//") ? redirectParam : null;
+    if (claimToken) trackProspect(claimToken, "register_submit");
 
     // callbackURL lets the server recognise workspace invites (/invite/<token>) — invited team members
     // may register without being on the whitelist
     const { error } = await signUp.email({ name, email, password, ...(redirect ? { callbackURL: redirect } : {}) });
 
     if (error) {
-      setError(error.message ?? "Registration failed. Please try again.");
+      const code = String((error as { code?: unknown }).code ?? "");
+      if (bs && (code.startsWith("USER_ALREADY_EXISTS") || /already exists/i.test(error.message ?? ""))) {
+        setUserExists(true);
+      } else if (bs) {
+        setError(`Otvaranje naloga nije uspjelo. Pokušajte ponovo ili nam pišite na info@smartstay.ba.${error.message ? ` (${error.message})` : ""}`);
+      } else {
+        setError(error.message ?? "Registration failed. Please try again.");
+      }
       setLoading(false);
       return;
     }
@@ -78,9 +108,14 @@ function RegisterForm() {
   return (
     <div>
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-ink mb-1">{isHotel && !showTypeChoice ? "Create your hotel account" : "Create an account"}</h1>
+        <h1 className="text-2xl font-bold text-ink mb-1">
+          {bs ? "Otvorite nalog i preuzmite vodič" : isHotel && !showTypeChoice ? "Create your hotel account" : "Create an account"}
+        </h1>
+        {bs && guideName && <p className="text-navy font-semibold mb-1">Vodič: {guideName}</p>}
         <p className="text-ink-2 text-sm">
-          {isHotel && !showTypeChoice ? "Hotel guide, room QR codes and reception requests — 30 days free" : "Start creating digital guides for your guests"}
+          {bs
+            ? "Vodič prelazi na vaš nalog sa svim sadržajem. Prvih 30 dana besplatno."
+            : isHotel && !showTypeChoice ? "Hotel guide, room QR codes and reception requests — 30 days free" : "Start creating digital guides for your guests"}
         </p>
       </div>
 
@@ -126,12 +161,12 @@ function RegisterForm() {
 
         <div className="space-y-1.5">
           <Label htmlFor="name" className="text-ink font-medium text-sm">
-            Full name
+            {bs ? "Ime i prezime" : "Full name"}
           </Label>
           <Input
             id="name"
             type="text"
-            placeholder="John Smith"
+            placeholder={bs ? "Ime Prezime" : "John Smith"}
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -141,12 +176,12 @@ function RegisterForm() {
 
         <div className="space-y-1.5">
           <Label htmlFor="email" className="text-ink font-medium text-sm">
-            Email address
+            {bs ? "Email" : "Email address"}
           </Label>
           <Input
             id="email"
             type="email"
-            placeholder="you@email.com"
+            placeholder={bs ? "vi@email.com" : "you@email.com"}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -156,12 +191,12 @@ function RegisterForm() {
 
         <div className="space-y-1.5">
           <Label htmlFor="password" className="text-ink font-medium text-sm">
-            Password
+            {bs ? "Lozinka" : "Password"}
           </Label>
           <PasswordInput
             id="password"
             autoComplete="new-password"
-            placeholder="Minimum 8 characters"
+            placeholder={bs ? "Najmanje 8 znakova" : "Minimum 8 characters"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
@@ -169,6 +204,16 @@ function RegisterForm() {
             className="border-line focus:border-navy h-11"
           />
         </div>
+
+        {userExists && (
+          <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-md">
+            Nalog s ovim emailom već postoji.{" "}
+            <Link href={loginHref} className="font-semibold underline">
+              Prijavite se
+            </Link>{" "}
+            i vodič prelazi na taj nalog.
+          </p>
+        )}
 
         {error && (
           <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-md">
@@ -181,14 +226,16 @@ function RegisterForm() {
           disabled={loading}
           className="w-full bg-orange hover:bg-orange-dark text-white font-semibold h-11"
         >
-          {loading ? "Creating account..." : "Create account"}
+          {bs
+            ? loading ? "Otvaramo nalog…" : "Otvori nalog i preuzmi vodič"
+            : loading ? "Creating account..." : "Create account"}
         </Button>
       </form>
 
       <p className="text-sm text-ink-2 text-center mt-6">
-        Already have an account?{" "}
-        <Link href="/login" className="text-orange font-medium hover:underline">
-          Sign in
+        {bs ? "Imate nalog?" : "Already have an account?"}{" "}
+        <Link href={loginHref} className="text-orange font-medium hover:underline">
+          {bs ? "Prijavite se" : "Sign in"}
         </Link>
       </p>
     </div>

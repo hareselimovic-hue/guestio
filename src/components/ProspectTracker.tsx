@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 /** Send one funnel step for an outreach guide (fire-and-forget; survives navigation) */
-export function trackProspect(token: string, type: "view" | "claim_page" | "register_start") {
+export function trackProspect(token: string, type: "view" | "claim_page" | "register_start" | "register_submit") {
   try {
     fetch(`/api/prospects/event/${token}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type }), keepalive: true,

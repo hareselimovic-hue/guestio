@@ -6,10 +6,11 @@ import { findOpenProspect, PROSPECT_OWNER_EMAIL } from "@/lib/prospect";
 
 export const dynamic = "force-dynamic";
 
-const TYPES = new Set(["view", "claim_page", "register_start"]);
+const TYPES = new Set(["view", "claim_page", "register_start", "register_submit"]);
 
 /**
- * POST {type} — one step of the outreach-guide funnel (guide really opened → claim page → signup started).
+ * POST {type} — one step of the outreach-guide funnel (guide really opened → claim page → signup started →
+ * signup form sent). `type` is a plain String column, so a new step needs no schema change.
  * Skipped for the admin's own visits and repeated within 10 minutes, so the dashboard shows real prospects.
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
