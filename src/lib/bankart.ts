@@ -39,8 +39,6 @@ interface CreateDebitParams {
   description?: string;
   language?: string;
   customer: BankartCustomer;
-  /** Card on file: register the card with this (customer-initiated) first payment */
-  withRegister?: boolean;
 }
 
 interface CreateDebitResult {
@@ -49,19 +47,30 @@ interface CreateDebitResult {
   raw: unknown;
 }
 
-/** Signed POST to /transaction/{apiKey}/{endpoint}; throws on HTTP errors, returns the parsed JSON body. */
-async function bankartPost(endpoint: "debit" | "deregister", payload: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+export async function createDebitTransaction(params: CreateDebitParams): Promise<CreateDebitResult> {
   const apiKey = requireEnv("BANKART_API_KEY");
   const apiUsername = requireEnv("BANKART_API_USERNAME");
   const apiPassword = requireEnv("BANKART_API_PASSWORD");
   const sharedSecret = requireEnv("BANKART_SHARED_SECRET");
   const apiRoot = process.env.BANKART_API_URL || "https://gateway.bankart.si/api/v3";
 
-  const url = `${apiRoot}/transaction/${apiKey}/${endpoint}`;
+  const url = `${apiRoot}/transaction/${apiKey}/debit`;
   const path = new URL(url).pathname;
   const contentType = "application/json; charset=utf-8";
   const dateHeader = new Date().toUTCString();
-  const body = JSON.stringify(payload);
+
+  const body = JSON.stringify({
+    merchantTransactionId: params.merchantTransactionId,
+    amount: params.amount,
+    currency: params.currency,
+    successUrl: params.successUrl,
+    cancelUrl: params.cancelUrl,
+    errorUrl: params.errorUrl,
+    callbackUrl: params.callbackUrl,
+    description: params.description,
+    language: params.language ?? "bs",
+    customer: params.customer,
+  });
 
   const signature = sign("POST", path, body, contentType, dateHeader, sharedSecret);
   const authHeader = "Basic " + Buffer.from(`${apiUsername}:${apiPassword}`).toString("base64");
@@ -77,100 +86,21 @@ async function bankartPost(endpoint: "debit" | "deregister", payload: Record<str
     body,
   });
 
-  const raw = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  const raw = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(`Bankart ${endpoint} request failed (${res.status}): ${JSON.stringify(raw)}`);
+    throw new Error(`Bankart debit request failed (${res.status}): ${JSON.stringify(raw)}`);
   }
-  return raw;
-}
 
-export async function createDebitTransaction(params: CreateDebitParams): Promise<CreateDebitResult> {
-  const raw = await bankartPost("debit", {
-    merchantTransactionId: params.merchantTransactionId,
-    amount: params.amount,
-    currency: params.currency,
-    successUrl: params.successUrl,
-    cancelUrl: params.cancelUrl,
-    errorUrl: params.errorUrl,
-    callbackUrl: params.callbackUrl,
-    description: params.description,
-    language: params.language ?? "bs",
-    customer: params.customer,
-    // The uuid of this transaction becomes the referenceUuid for later merchant-initiated charges
-    ...(params.withRegister && { withRegister: true, transactionIndicator: "INITIAL" }),
-  });
-
-  const redirectUrl = raw?.redirectUrl as string | undefined;
+  const redirectUrl = (raw as Record<string, unknown> | null)?.redirectUrl as string | undefined;
   if (!redirectUrl) {
     throw new Error(`Bankart response missing redirectUrl: ${JSON.stringify(raw)}`);
   }
 
   return {
     redirectUrl,
-    uuid: (raw?.uuid as string) ?? null,
+    uuid: ((raw as Record<string, unknown>)?.uuid as string) ?? null,
     raw,
   };
-}
-
-export interface SavedCardChargeResult {
-  /** FINISHED = charged, PENDING = wait for the callback, ERROR = declined/failed */
-  status: "FINISHED" | "PENDING" | "ERROR";
-  uuid: string | null;
-  error: string | null;
-  raw: unknown;
-}
-
-/**
- * Merchant-initiated charge on a card registered earlier (withRegister). No redirect, no customer
- * present: referenceUuid = uuid of the registering debit, transactionIndicator = RECURRING.
- * The callback still arrives on callbackUrl, so settlement must be idempotent.
- */
-export async function chargeSavedCard(params: {
-  merchantTransactionId: string;
-  referenceUuid: string;
-  amount: string;
-  currency: string;
-  callbackUrl: string;
-  description?: string;
-}): Promise<SavedCardChargeResult> {
-  const raw = await bankartPost("debit", {
-    merchantTransactionId: params.merchantTransactionId,
-    referenceUuid: params.referenceUuid,
-    transactionIndicator: "RECURRING",
-    amount: params.amount,
-    currency: params.currency,
-    callbackUrl: params.callbackUrl,
-    description: params.description,
-  });
-
-  const returnType = String(raw?.returnType ?? "");
-  const errors = Array.isArray(raw?.errors) ? (raw!.errors as Record<string, unknown>[]) : [];
-  const error = errors.map((e) => e.errorMessage ?? e.adapterMessage ?? e.errorCode).filter(Boolean).join("; ") || null;
-  const status: SavedCardChargeResult["status"] =
-    raw?.success === true && returnType === "FINISHED" ? "FINISHED"
-    : raw?.success === true && returnType === "PENDING" ? "PENDING"
-    : "ERROR";
-
-  return { status, uuid: (raw?.uuid as string) ?? null, error: status === "ERROR" ? error ?? `returnType=${returnType || "?"}` : null, raw };
-}
-
-/** Removes a stored card at Bankart (user cancelled automatic renewal). */
-export async function deregisterCard(params: { merchantTransactionId: string; referenceUuid: string }) {
-  const raw = await bankartPost("deregister", {
-    merchantTransactionId: params.merchantTransactionId,
-    referenceUuid: params.referenceUuid,
-  });
-  if (raw?.success !== true) throw new Error(`Bankart deregister failed: ${JSON.stringify(raw)}`);
-}
-
-/** "VISA •••• 4242" from the callback's returnData (card adapters); null if not present. */
-export function cardLabelFromCallback(payload: Record<string, unknown>): string | null {
-  const rd = payload.returnData as Record<string, unknown> | undefined;
-  if (!rd || typeof rd !== "object") return null;
-  const last4 = typeof rd.lastFourDigits === "string" ? rd.lastFourDigits : null;
-  if (!last4) return null;
-  const brand = typeof rd.type === "string" ? rd.type.toUpperCase() : "Kartica";
-  return `${brand} •••• ${last4}`;
 }
 
 // Bankart docs: reject callbacks whose Date header deviates too far from now (replay protection).
