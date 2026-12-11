@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getUserWorkspaceIds, getWorkspaceMemberUserIds, propertyAccessWhere } from "@/lib/workspace";
 import { CreditCard, CheckCircle, XCircle, Clock } from "lucide-react";
 import SubscriptionCheckoutCard from "@/components/SubscriptionCheckoutCard";
+import AutoRenewCard from "@/components/AutoRenewCard";
 import { calculateMonthlyPrice } from "@/lib/pricing";
 import { getAccountPrice } from "@/lib/account-price";
 import { addDays, BANK_TRANSFER_GRACE_DAYS, bankTransferPeriod, shortPeriod } from "@/lib/billing";
@@ -60,6 +61,7 @@ export default async function SubscriptionPage() {
   // or while a bank transfer is open — otherwise a one-line note with "Plati unaprijed"
   const isAdmin = session.user.email === ADMIN_EMAIL;
   const renewalDue = !isActive || daysLeft <= RENEWAL_WINDOW_DAYS || !!pendingTransfer;
+  const autoRenewActive = sub.autoRenew && !!sub.bankartRegistrationId;
 
   const initialPending = pendingTransfer
     ? {
@@ -153,9 +155,24 @@ export default async function SubscriptionPage() {
         </div>
       </div>
 
+      {!isAdmin && autoRenewActive && (
+        <div className="mt-6">
+          <AutoRenewCard
+            cardLabel={sub.cardLabel}
+            nextChargeDate={(() => {
+              const d = addDays(sub.validUntil, -1);
+              const base = d > now ? d : now;
+              return `${String(base.getDate()).padStart(2, "0")}.${String(base.getMonth() + 1).padStart(2, "0")}.${base.getFullYear()}.`;
+            })()}
+            amount={accountPrice.total}
+          />
+        </div>
+      )}
+
       {!isAdmin && (
       <div className="mt-6">
         <SubscriptionCheckoutCard
+          autoRenewActive={autoRenewActive}
           collapsedUntil={renewalDue ? undefined : sub.validUntil.toISOString()}
           price={{
             total: accountPrice.total,
