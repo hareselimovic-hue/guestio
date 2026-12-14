@@ -1,7 +1,7 @@
 export const PRICING_TIERS = [
-  { name: "Starter", min: 1, max: 3, pricePerProperty: 9.99 },
-  { name: "Standard", min: 4, max: 10, pricePerProperty: 7.99 },
-  { name: "Pro", min: 11, max: Infinity, pricePerProperty: 5.99 },
+  { name: "Starter", min: 1, max: 3, pricePerProperty: 13.99 },
+  { name: "Standard", min: 4, max: 10, pricePerProperty: 11.99 },
+  { name: "Pro", min: 11, max: Infinity, pricePerProperty: 9.99 },
 ] as const;
 
 export interface MonthlyPrice {
@@ -25,14 +25,15 @@ export function calculateMonthlyPrice(propertyCount: number): MonthlyPrice {
 
 // ─── Hotels (2026-11-21) ───────────────────────────────────────────────────────
 // Same packages as smartstay.ba/hoteli/: price by number of rooms, all features included.
-// Above 80 rooms (decided 2026-11-21): Veliki 169 KM + 1,50 KM for every room over 80.
+// Prices from 2026-12-10 (Z-20): Mini 79, Mali 119, Srednji 179, Veliki 259 KM.
+// Above 80 rooms: Veliki 259 KM + 2 KM for every room over 80.
 export const HOTEL_PACKAGES = [
-  { name: "Mini", maxRooms: 7, price: 59 },
-  { name: "Mali", maxRooms: 15, price: 79 },
-  { name: "Srednji", maxRooms: 40, price: 119 },
-  { name: "Veliki", maxRooms: 80, price: 169 },
+  { name: "Mini", maxRooms: 7, price: 79 },
+  { name: "Mali", maxRooms: 15, price: 119 },
+  { name: "Srednji", maxRooms: 40, price: 179 },
+  { name: "Veliki", maxRooms: 80, price: 259 },
 ] as const;
-export const HOTEL_EXTRA_ROOM_PRICE = 1.5;
+export const HOTEL_EXTRA_ROOM_PRICE = 2;
 
 export function hotelPackage(rooms: number): { name: string; price: number } {
   const r = Math.max(Math.round(rooms), 0);

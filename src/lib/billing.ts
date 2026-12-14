@@ -85,7 +85,7 @@ export async function renderInvoicePdf(invoiceId: string) {
   });
   const price = calculateMonthlyPrice(inv.propertyCount);
   const unitPrice = inv.propertyCount > 0 ? inv.amount / inv.propertyCount : price.pricePerProperty;
-  // Custom-priced customers (e.g. 5,99 regardless of count) get the plan name matching their price
+  // Invoices without a stored planLabel: plan name from the unit price (current tiers), else by count
   const tierName = inv.planLabel ?? PRICING_TIERS.find((t) => Math.abs(t.pricePerProperty - unitPrice) < 0.005)?.name ?? price.tierName;
   const pdf = await buildInvoicePdf({
     number: inv.number,
