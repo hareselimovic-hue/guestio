@@ -1,3 +1,6 @@
+import { Suspense } from "react";
+import { AuthQuote, AuthQuoteEn, AuthTagline, AuthTaglineEn } from "./AuthCopy";
+
 export default function AuthLayout({
   children,
 }: {
@@ -11,7 +14,11 @@ export default function AuthLayout({
           <div className="inline-block bg-navy text-white px-4 py-2 rounded-lg font-bold text-xl tracking-tight">
             SmartStay
           </div>
-          <p className="text-ink-2 text-xs mt-1.5 lg:hidden">Guest guides made simple</p>
+          <p className="text-ink-2 text-xs mt-1.5 lg:hidden">
+            <Suspense fallback={<AuthTaglineEn />}>
+              <AuthTagline />
+            </Suspense>
+          </p>
         </div>
         <div className="flex-1 flex items-start lg:items-center justify-center px-6 pt-6 pb-10 lg:py-10">
           <div className="w-full max-w-sm bg-white lg:bg-transparent rounded-2xl shadow-sm lg:shadow-none p-7 lg:p-0">
@@ -36,7 +43,9 @@ export default function AuthLayout({
         {/* Quote */}
         <div className="relative z-10 text-center px-12">
           <p className="text-white text-2xl font-semibold leading-snug mb-3">
-            &ldquo;Everything your guest needs —<br />in one link.&rdquo;
+            <Suspense fallback={<AuthQuoteEn />}>
+              <AuthQuote />
+            </Suspense>
           </p>
           <p className="text-white/60 text-sm tracking-widest uppercase">SmartStay</p>
         </div>

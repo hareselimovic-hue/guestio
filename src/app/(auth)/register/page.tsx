@@ -64,7 +64,10 @@ function RegisterForm() {
 
     // callbackURL lets the server recognise workspace invites (/invite/<token>) — invited team members
     // may register without being on the whitelist
-    const { error } = await signUp.email({ name, email, password, ...(redirect ? { callbackURL: redirect } : {}) });
+    // Name is optional when claiming a guide — fall back to the guide name or the email's local part
+    // (never empty: the email field is required and type="email")
+    const signUpName = bs ? name.trim() || guideName || email.split("@")[0] : name;
+    const { error } = await signUp.email({ name: signUpName, email, password, ...(redirect ? { callbackURL: redirect } : {}) });
 
     if (error) {
       const code = String((error as { code?: unknown }).code ?? "");
@@ -161,7 +164,7 @@ function RegisterForm() {
 
         <div className="space-y-1.5">
           <Label htmlFor="name" className="text-ink font-medium text-sm">
-            {bs ? "Ime i prezime" : "Full name"}
+            {bs ? "Ime i prezime (neobavezno)" : "Full name"}
           </Label>
           <Input
             id="name"
@@ -169,7 +172,7 @@ function RegisterForm() {
             placeholder={bs ? "Ime Prezime" : "John Smith"}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            required
+            required={!bs}
             className="border-line focus:border-navy h-11"
           />
         </div>
@@ -191,7 +194,7 @@ function RegisterForm() {
 
         <div className="space-y-1.5">
           <Label htmlFor="password" className="text-ink font-medium text-sm">
-            {bs ? "Lozinka" : "Password"}
+            {bs ? "Lozinka (najmanje 8 znakova)" : "Password"}
           </Label>
           <PasswordInput
             id="password"
@@ -218,6 +221,12 @@ function RegisterForm() {
         {error && (
           <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-md">
             {error}
+          </p>
+        )}
+
+        {bs && (
+          <p className="text-xs text-ink-2">
+            Bez kartice. Nakon 30 dana ništa ne plaćate ako ne nastavite.
           </p>
         )}
 
