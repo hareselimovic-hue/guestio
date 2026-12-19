@@ -29,11 +29,14 @@ export async function POST(req: NextRequest) {
   ]);
   if (mine >= 10 || all >= 150) return NextResponse.json({ error: "TOO_MANY" }, { status: 429 });
 
-  // Same link read in the last hour → reuse it (going back and forth in the wizard)
-  const recent = await prisma.guideRequest.findFirst({
+  // Same link read in the last hour → reuse it (going back and forth in the wizard), unless AI was down
+  // then and the draft is only a basic one
+  const recent = (await prisma.guideRequest.findMany({
     where: { purpose: "ONBOARDING", url, propertyId: null, status: { not: "FAILED" }, createdAt: { gt: new Date(Date.now() - 3_600_000) } },
-    select: { id: true },
-  });
+    select: { id: true, draft: true },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+  })).find((r) => !(r.draft as { basic?: boolean } | null)?.basic);
   if (recent) return NextResponse.json({ id: recent.id, platform });
 
   // Lead list: someone who leaves the wizard early still gets the "your trial is waiting" follow-up

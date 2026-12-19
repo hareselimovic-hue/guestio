@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getUserWorkspaceIds, getWorkspaceMemberUserIds, propertyAccessWhere } from "@/lib/workspace";
 import { getRegistrationRecipients } from "@/lib/guest-registration";
 import { ADMIN_EMAIL, HOTELS_PUBLIC } from "@/lib/features";
+import { reportAiError } from "@/lib/ai-alert";
 
 /** Hotel mode: public flag, the admin, or users with hotel access */
 export async function userCanUseHotels(user: { id: string; email: string }) {
@@ -142,7 +143,7 @@ export async function translateText(text: string, lang: string): Promise<string>
     const out = res.content[0]?.type === "text" ? res.content[0].text.trim() : "";
     return out || text;
   } catch (err) {
-    console.error("[hotel] reply translation failed:", err);
+    reportAiError("Hotel: prevod odgovora recepcije", err);
     return text;
   }
 }
@@ -256,7 +257,7 @@ ${JSON.stringify(fields, null, 2)}`,
     }
     return out;
   } catch (err) {
-    console.error("[hotel] room section translation failed:", err);
+    reportAiError("Hotel: prevod sekcije sobe", err);
     return null;
   }
 }
@@ -286,7 +287,7 @@ ${message}`,
     const json = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? "{}") as Record<string, unknown>;
     return Object.fromEntries(GUEST_LANGS.map((l) => [l, typeof json[l] === "string" && json[l] ? (json[l] as string) : message]));
   } catch (err) {
-    console.error("[hotel] announcement translation failed:", err);
+    reportAiError("Hotel: prevod obavještenja", err);
     return fallback;
   }
 }

@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getUserWorkspaceIds } from "@/lib/workspace";
+import { reportAiError } from "@/lib/ai-alert";
 import Anthropic from "@anthropic-ai/sdk";
 
 export const dynamic = "force-dynamic";
@@ -110,7 +111,7 @@ ${JSON.stringify(translatableText, null, 2)}`;
     if (!jsonMatch) throw new Error("No JSON in response");
     translations = JSON.parse(jsonMatch[0]);
   } catch (e) {
-    console.error("Translation failed:", e);
+    reportAiError("Prevod jedne sekcije", e);
     return NextResponse.json({ error: "Translation failed" }, { status: 500 });
   }
 

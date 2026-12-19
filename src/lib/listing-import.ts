@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { reportAiError } from "@/lib/ai-alert";
 
 /**
  * "Vodič iz linka": reads a public listing (Airbnb / Booking / the property's own website) and turns it into
@@ -199,15 +200,25 @@ PARKING.available only true if the data says parking exists.`;
 export async function composeGuide(raw: RawListing, kind: "APARTMENT" | "HOTEL"): Promise<Record<string, unknown>> {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
   const data = { ...raw, photos: undefined, kind };
-  const msg = await client.messages.create({
-    model: "claude-haiku-4-5-20251001",
-    max_tokens: 4000,
-    system: COMPOSE_PROMPT,
-    messages: [{ role: "user", content: `Property type: ${kind}\nListing data:\n${JSON.stringify(data).slice(0, 20000)}` }],
-  });
-  const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-  const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-  const out = JSON.parse(json) as Record<string, unknown>;
+  let out: Record<string, unknown>;
+  try {
+    const msg = await client.messages.create({
+      model: "claude-haiku-4-5-20251001",
+      max_tokens: 4000,
+      system: COMPOSE_PROMPT,
+      messages: [{ role: "user", content: `Property type: ${kind}\nListing data:\n${JSON.stringify(data).slice(0, 20000)}` }],
+    }, {
+      // The calling routes have 60 s in total (page read up to 20 s before this, geocoding up to 8 s after):
+      // give up after 28 s incl. the retry, so the caller can still fall back / mark the request
+      timeout: 25_000, maxRetries: 1, signal: AbortSignal.timeout(28_000),
+    });
+    const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+    const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+    out = JSON.parse(json) as Record<string, unknown>;
+  } catch (e) {
+    reportAiError("Vodič iz oglasa", e);
+    throw e;
+  }
   if (typeof out.name !== "string" || !out.name.trim()) out.name = raw.name;
   if (raw.lat != null && raw.lng != null) {
     const sections = (out.sections ?? {}) as Record<string, Record<string, unknown>>;
