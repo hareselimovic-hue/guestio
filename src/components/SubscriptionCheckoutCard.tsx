@@ -38,7 +38,6 @@ export default function SubscriptionCheckoutCard({
   billing,
   initialPending,
   collapsedUntil,
-  autoRenewActive = false,
 }: {
   /** from getAccountPrice() on the server: apartments by count + each hotel by its room package */
   price: { total: number; label: string; detail: string };
@@ -46,8 +45,6 @@ export default function SubscriptionCheckoutCard({
   initialPending: PendingTransfer | null;
   /** Set while renewal isn't due yet: show a one-line note with "Plati unaprijed" instead of the card */
   collapsedUntil?: string;
-  /** A card is already stored and charged monthly — no "save card" checkbox */
-  autoRenewActive?: boolean;
 }) {
   const [expanded, setExpanded] = useState(!collapsedUntil);
   const [form, setForm] = useState({
@@ -67,9 +64,7 @@ export default function SubscriptionCheckoutCard({
   const [emailed, setEmailed] = useState(false);
   const [pending, setPending] = useState<PendingTransfer | null>(initialPending);
   const [error, setError] = useState("");
-  // Store the card for monthly automatic renewal (Bankart card-on-file); opt-in (unchecked by default),
-  // hidden once it's already on
-  const [saveCard, setSaveCard] = useState(false);
+
 
   async function saveBilling(e: React.FormEvent) {
     e.preventDefault();
@@ -91,11 +86,7 @@ export default function SubscriptionCheckoutCard({
     setError("");
     setPaying(true);
     try {
-      const res = await fetch("/api/subscription/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ saveCard: !autoRenewActive && saveCard }),
-      });
+      const res = await fetch("/api/subscription/checkout", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Plaćanje trenutno nije dostupno.");
       window.location.href = data.redirectUrl;
@@ -201,20 +192,6 @@ export default function SubscriptionCheckoutCard({
                 <p className="font-semibold text-ink">Plati karticom</p>
               </div>
               <p className="text-xs text-ink-2 flex-1">Pretplata se produžava odmah. Fakturu dobijate na email.</p>
-              {!autoRenewActive && (
-                <label className="flex items-start gap-2 text-xs text-ink-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={saveCard}
-                    onChange={(e) => setSaveCard(e.target.checked)}
-                    className="mt-0.5 accent-orange"
-                  />
-                  <span>
-                    Automatski obnovi svaki mjesec sa ove kartice (iznos po vašem broju objekata, faktura na email).
-                    Možete otkazati bilo kad na ovoj stranici.
-                  </span>
-                </label>
-              )}
               <button
                 onClick={payByCard}
                 disabled={paying}

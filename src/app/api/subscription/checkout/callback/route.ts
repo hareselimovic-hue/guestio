@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { cardLabelFromCallback, verifyCallbackSignature } from "@/lib/bankart";
-import {
-  MAX_AUTO_RENEW_ATTEMPTS,
-  notifyFinalFailure,
-  RECURRING_PREFIX,
-  REGISTER_PREFIX,
-  saveRegisteredCard,
-  settleCardPayment,
-} from "@/lib/card-renewal";
+import { verifyCallbackSignature } from "@/lib/bankart";
+import { addDays, issueInvoice, RENEWAL_DAYS, sendInvoiceEmails } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -65,33 +58,11 @@ export async function POST(req: NextRequest) {
   }
 
   if (result !== "OK") {
-    const failed = await prisma.payment.updateMany({
+    await prisma.payment.updateMany({
       where: { id: payment.id, status: "PENDING" },
       data: { status: "FAILED", bankartUuid },
     });
     console.warn("[bankart callback] payment failed:", merchantTransactionId, payload.code, payload.message);
-
-    // Async decline of the last automatic charge in the period → same "naplata nije uspjela" email as
-    // the cron's synchronous path. Only if THIS call flipped PENDING → FAILED (count 1), so duplicate
-    // callbacks or the cron having already marked it FAILED (and emailed) can't send it twice.
-    if (failed.count > 0 && merchantTransactionId.startsWith(RECURRING_PREFIX)) {
-      try {
-        const sub = await prisma.subscription.findUnique({
-          where: { userId: payment.userId },
-          select: { validUntil: true, autoRenewFor: true, autoRenewAttempts: true, user: { select: { email: true, name: true } } },
-        });
-        if (
-          sub &&
-          sub.autoRenewAttempts >= MAX_AUTO_RENEW_ATTEMPTS &&
-          sub.autoRenewFor?.getTime() === sub.validUntil.getTime()
-        ) {
-          const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://app.smartstay.ba";
-          await notifyFinalFailure(sub.user.email, sub.user.name, payment.amount, appUrl);
-        }
-      } catch (err) {
-        console.error("[bankart callback] failure email failed:", err);
-      }
-    }
     return ack();
   }
 
@@ -106,17 +77,34 @@ export async function POST(req: NextRequest) {
     return ack();
   }
 
-  // Claims the PENDING row atomically (duplicate callbacks / the cron's own FINISHED handling can't
-  // extend twice), extends the subscription and sends the invoice.
-  const period = await settleCardPayment(payment.id, bankartUuid);
+  const paidAt = new Date();
 
-  // First payment with "automatska naplata" ticked: its uuid is the registration for later charges
-  if (period && bankartUuid && merchantTransactionId.startsWith(REGISTER_PREFIX)) {
-    try {
-      await saveRegisteredCard(payment.userId, bankartUuid, cardLabelFromCallback(payload));
-    } catch (err) {
-      console.error("[bankart callback] saving card failed:", err);
-    }
+  // Claim the PENDING row atomically so duplicate/concurrent callbacks can't extend twice.
+  const period = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.payment.updateMany({
+      where: { id: payment.id, status: "PENDING" },
+      data: { status: "SUCCESS", paidAt, bankartUuid },
+    });
+    if (claimed.count === 0) return null;
+
+    const current = await tx.subscription.findUnique({ where: { userId: payment.userId } });
+    const base = current && current.validUntil > paidAt ? current.validUntil : paidAt;
+    const validUntil = addDays(base, RENEWAL_DAYS);
+
+    await tx.subscription.update({ where: { userId: payment.userId }, data: { validUntil } });
+    return { from: base, to: validUntil };
+  });
+
+  if (!period) {
+    return ack();
+  }
+
+  // Invoice PDF to the customer + accounting copy marked "PLAĆENO KARTIČNO"
+  try {
+    const invoice = await issueInvoice(payment.id, period);
+    await sendInvoiceEmails(invoice.id);
+  } catch (err) {
+    console.error("[bankart callback] invoice failed:", err);
   }
 
   return ack();
