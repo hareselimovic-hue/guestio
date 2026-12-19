@@ -106,7 +106,6 @@ export default function GuideWizard(props: GuideWizardProps) {
   });
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
   const [fromDraft, setFromDraft] = useState<Set<string>>(new Set());
-  const [suggested, setSuggested] = useState<Set<string>>(new Set()); // default times the listing didn't state
   const [copied, setCopied] = useState<Set<string>>(new Set());
   const filled = useRef(false);
 
@@ -115,18 +114,16 @@ export default function GuideWizard(props: GuideWizardProps) {
     const d = imp?.draft;
     if (!d || filled.current) return;
     filled.current = true;
-    const got = new Set<string>(), sug = new Set<string>();
+    const got = new Set<string>();
     setF((p) => {
       const n = { ...p };
       const put = (k: "name" | "address" | "checkIn" | "checkOut" | "rules", v: string) => { if (v && !p[k].trim()) { n[k] = v; got.add(k); } };
       put("name", d.name); put("address", d.address); put("checkIn", d.checkIn); put("checkOut", d.checkOut); put("rules", d.rules.join("\n"));
-      // Not in the listing: the usual times, marked as our suggestion
-      if (!n.checkIn) { n.checkIn = "15:00"; sug.add("checkIn"); }
-      if (!n.checkOut) { n.checkOut = "11:00"; sug.add("checkOut"); }
+      if (!n.checkIn) n.checkIn = "15:00";
+      if (!n.checkOut) n.checkOut = "11:00";
       return n;
     });
     setFromDraft(got);
-    setSuggested(sug);
   }, [imp?.draft]);
 
   // App: copy contact, house rules and entry from one of the owner's apartments
@@ -237,8 +234,7 @@ export default function GuideWizard(props: GuideWizardProps) {
 
   const tag = (k: string) => copied.has(k)
     ? <span className="ml-1.5 rounded bg-orange-tint px-1.5 py-0.5 text-[10.5px] font-semibold text-orange-dark">{t.copied}</span>
-    : fromDraft.has(k) ? <span className="ml-1.5 rounded bg-green-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-green-700">{t.fromListing}</span>
-    : suggested.has(k) ? <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800">{t.suggested}</span> : null;
+    : fromDraft.has(k) ? <span className="ml-1.5 rounded bg-green-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-green-700">{t.fromListing}</span> : null;
 
   const total = steps.length - 1; // "done" is not a step
   const draft = imp?.draft;
@@ -310,7 +306,7 @@ export default function GuideWizard(props: GuideWizardProps) {
         <ReviewStep t={t} imp={imp} skipped={skipped} onSkipWait={() => setSkipped(true)}>
           <div>
             <h1 className="text-2xl font-bold text-ink leading-tight">{t.revTitle}</h1>
-            <p className="mt-1.5 text-sm text-ink-2">{draft?.basic ? t.revBasic : t.revSub}</p>
+            <p className="mt-1.5 text-sm text-ink-2">{t.revSub}</p>
           </div>
           {draft?.coverImage && (
             <div className="relative h-40 overflow-hidden rounded-2xl bg-canvas">
@@ -322,8 +318,8 @@ export default function GuideWizard(props: GuideWizardProps) {
           <Field id="ob-n" label={<>{t.revName}{tag("name")}</>}><Input id="ob-n" value={f.name} onChange={(e) => set("name", e.target.value)} required className="h-11" /></Field>
           <Field id="ob-a" label={<>{t.revAddress}{tag("address")}</>}><Input id="ob-a" value={f.address} onChange={(e) => set("address", e.target.value)} placeholder={t.revAddressPh} className="h-11" /></Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field id="ob-ci" label={<>{t.revCheckIn}{tag("checkIn")}</>}><Input id="ob-ci" type="time" value={f.checkIn} onChange={(e) => set("checkIn", e.target.value)} className="h-11" /></Field>
-            <Field id="ob-co" label={<>{t.revCheckOut}{tag("checkOut")}</>}><Input id="ob-co" type="time" value={f.checkOut} onChange={(e) => set("checkOut", e.target.value)} className="h-11" /></Field>
+            <Field id="ob-ci" label={t.revCheckIn}><Input id="ob-ci" type="time" value={f.checkIn} onChange={(e) => set("checkIn", e.target.value)} className="h-11" /></Field>
+            <Field id="ob-co" label={t.revCheckOut}><Input id="ob-co" type="time" value={f.checkOut} onChange={(e) => set("checkOut", e.target.value)} className="h-11" /></Field>
           </div>
           <Field id="ob-r" label={<>{t.revRules}{tag("rules")}</>}><Textarea id="ob-r" value={f.rules} onChange={(e) => set("rules", e.target.value)} placeholder={t.revRulesPh} rows={4} className="min-h-24" /></Field>
           <Nav t={t} onBack={needsAccount ? undefined : back} onNext={next} nextLabel={t.revOk} disabled={!f.name.trim()} />

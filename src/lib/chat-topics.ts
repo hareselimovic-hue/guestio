@@ -1,5 +1,4 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { reportAiError } from "@/lib/ai-alert";
 
 /** Fixed topics, so questions in any language group together on the Analytics page */
 export const CHAT_TOPICS: Record<string, string> = {
@@ -52,7 +51,7 @@ export async function classifyQuestion(question: string): Promise<string> {
     const code = Object.keys(CHAT_TOPICS).find((k) => text.startsWith(k));
     return code ?? "OTHER";
   } catch (err) {
-    reportAiError("Razvrstavanje pitanja za analitiku", err);
+    console.error("[chat] topic classification failed:", err);
     return "OTHER";
   }
 }

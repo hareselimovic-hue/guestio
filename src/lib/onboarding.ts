@@ -27,7 +27,6 @@ export interface OnboardingDraft {
   mapUrl: string;
   parking: { available: boolean; parkingType: string; paid: boolean; notes: string };
   aiContext: string;
-  basic?: boolean; // made without AI (it was down): texts are empty
 }
 
 export interface GuidePlace { name: string; category: string; description: string; link?: string }
@@ -51,67 +50,32 @@ const s = (v: unknown, max = 2000) => (typeof v === "string" ? v.trim().slice(0,
 const o = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const hhmm = (v: unknown) => (/^\d{1,2}:\d{2}$/.test(s(v, 10)) ? s(v, 10).padStart(5, "0") : "");
 
-/**
- * Time stated in an Airbnb rule ("Check-in after 3:00 PM", "Checkout before 11:00 AM") → "15:00" / "11:00".
- * Only these clear forms; a check-out range or "check-in until …" gives "", and so does a time that could
- * be a.m. or p.m. ("3:00", "3:00 - 10:00 PM").
- */
-function ruleTime(rule: string, what: "in" | "out"): string {
-  const m = rule.trim().match(what === "in"
-    ? /^check[\s-]?in(?:\s+time)?\s*(?::|after|from|between)\s*(\d{1,2})(?::(\d{2}))?(?!\d)\s*(?:([ap])\.?m\b\.?)?/i
-    : /^check[\s-]?out(?:\s+time)?\s*(?::|before|by|until)\s*(\d{1,2})(?::(\d{2}))?(?!\d)\s*(?:([ap])\.?m\b\.?)?$/i);
-  if (!m) return "";
-  let h = Number(m[1]);
-  if (m[3]) {
-    if (h < 1 || h > 12) return "";
-    h = (h % 12) + (m[3].toLowerCase() === "p" ? 12 : 0);
-  } else if (m[1].length < 2 || !m[2] || /\d\s*[ap]\.?m\b/i.test(rule)) {
-    return "";
-  }
-  if (h > 23 || Number(m[2] ?? 0) > 59) return "";
-  return `${String(h).padStart(2, "0")}:${m[2] ?? "00"}`;
-}
-
-/**
- * Listing data → draft (AI composes the texts; WiFi/door codes are never invented).
- * AI down → basic draft with only what the listing itself says (name, address, location, photo, times, rules);
- * the texts stay empty. composeGuide has already alerted the admin.
- */
+/** Listing data → draft (AI composes the texts; WiFi/door codes are never invented). */
 export async function draftFromRaw(raw: RawListing): Promise<OnboardingDraft> {
-  const [guide, coverImage] = await Promise.all([composeGuide(raw, "APARTMENT").catch(() => null), firstWorkingPhoto(raw.photos)]);
-  const composed: Record<string, unknown> = guide ?? {};
+  const [composed, coverImage] = await Promise.all([composeGuide(raw, "APARTMENT"), firstWorkingPhoto(raw.photos)]);
   const sec = o(composed.sections);
   const ci = o(sec.CHECKIN), hr = o(sec.HOUSE_RULES), w = o(sec.WELCOME), loc = o(sec.LOCATION), pk = o(sec.PARKING), ai = o(sec.AI_CONTEXT);
-  // Airbnb gives only the town ("Sarajevo, Bosnia and Herzegovina"); the AI uses it as the address too
-  const address = s(composed.address, 300) || s(raw.address, 300) || s(loc.address, 300) || (guide ? "" : s(raw.city, 300));
+  const address = s(composed.address, 300) || s(raw.address, 300) || s(loc.address, 300);
   let lat = raw.lat, lng = raw.lng;
   if ((lat == null || lng == null) && address) {
     const g = await geocode(address);
     if (g) ({ lat, lng } = g);
   }
-  // Without AI: the listing's own rules; the check-in/out lines among them go into the time fields instead
-  const rawRules = guide ? [] : (Array.isArray(raw.rules) ? raw.rules : []).map((r) => s(r, 300)).filter(Boolean);
-  const ruleIn = rawRules.map((r) => ruleTime(r, "in")).find(Boolean) ?? "";
-  const ruleOut = rawRules.map((r) => ruleTime(r, "out")).find(Boolean) ?? "";
-  // …except a range ("Check-in: 15:00 - 22:00"): the end of it has no field, so the line stays
-  const isRange = (r: string) => (r.match(/\d{1,2}(?::\d{2})?/g) ?? []).length > 1;
-  const rules = guide ? (Array.isArray(hr.rules) ? hr.rules : []) : rawRules.filter((r) => isRange(r) || (!ruleTime(r, "in") && !ruleTime(r, "out")));
   return {
     name: s(composed.name, 120) || s(raw.name, 120),
     address,
     lat, lng,
     coverImage,
     photoCount: raw.photos?.length ?? 0,
-    checkIn: hhmm(ci.checkIn) || hhmm(raw.checkIn) || ruleIn,
-    checkOut: hhmm(ci.checkOut) || hhmm(raw.checkOut) || ruleOut,
-    rules: rules.map((r) => s(r, 300)).filter(Boolean).slice(0, 20),
+    checkIn: hhmm(ci.checkIn) || hhmm(raw.checkIn),
+    checkOut: hhmm(ci.checkOut) || hhmm(raw.checkOut),
+    rules: (Array.isArray(hr.rules) ? hr.rules : []).map((r) => s(r, 300)).filter(Boolean).slice(0, 20),
     welcome: s(w.message, 1000),
     hostName: s(w.hostName, 120),
     directions: s(loc.directions, 1000),
     mapUrl: lat != null && lng != null ? `https://www.google.com/maps?q=${lat},${lng}` : s(loc.mapUrl, 500),
     parking: { available: pk.available === true, parkingType: s(pk.parkingType, 30), paid: pk.paid === true, notes: s(pk.notes, 500) },
     aiContext: s(ai.body, 5000),
-    ...(guide ? {} : { basic: true }),
   };
 }
 

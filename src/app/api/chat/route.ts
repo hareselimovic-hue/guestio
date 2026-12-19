@@ -2,19 +2,8 @@ import { NextRequest, after } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
 import { NO_INFO_MARKER, classifyQuestion } from "@/lib/chat-topics";
-import { reportAiError } from "@/lib/ai-alert";
 
 export const runtime = "nodejs";
-export const maxDuration = 60; // the AI call below gives up after 45 s, so the guest still gets a message
-
-/** Shown to the guest when the AI call fails (guide language) */
-const UNAVAILABLE: Record<string, string> = {
-  EN: "The assistant is currently unavailable. Please contact your host directly.",
-  BS: "Asistent trenutno nije dostupan. Molimo vas da se javite direktno domaćinu.",
-  DE: "Der Assistent ist derzeit nicht verfügbar. Bitte wenden Sie sich direkt an Ihren Gastgeber.",
-  TR: "Asistan şu anda kullanılamıyor. Lütfen doğrudan ev sahibinizle iletişime geçin.",
-  IT: "L'assistente non è al momento disponibile. Contatta direttamente il tuo host.",
-};
 
 type Section = {
   type: string;
@@ -152,11 +141,7 @@ export async function POST(req: NextRequest) {
     }
   });
 
-  let gone = false; // the guest closed the page mid-answer: not an AI failure
-  let sent = false; // some of the answer is already on the guest's screen
-
   const readable = new ReadableStream({
-    cancel() { gone = true; },
     async start(controller) {
       try {
         const stream = anthropic.messages.stream({
@@ -170,7 +155,7 @@ export async function POST(req: NextRequest) {
             },
           ],
           messages: [{ role: "user", content: question }],
-        }, { timeout: 20_000, maxRetries: 1, signal: AbortSignal.timeout(45_000) });
+        });
 
         // Hold back the first characters until we know whether the answer starts with the hidden marker
         let pending = "";
@@ -182,7 +167,7 @@ export async function POST(req: NextRequest) {
           if (decided) {
             // right after the hidden marker the model usually sends a space — don't show it
             const text = stripLead ? event.delta.text.trimStart() : event.delta.text;
-            if (text) { stripLead = false; sent = true; controller.enqueue(encoder.encode(text)); }
+            if (text) { stripLead = false; controller.enqueue(encoder.encode(text)); }
             continue;
           }
           pending += event.delta.text;
@@ -190,19 +175,16 @@ export async function POST(req: NextRequest) {
           if (trimmed.length < NO_INFO_MARKER.length && NO_INFO_MARKER.startsWith(trimmed)) continue;
           decided = true;
           if (trimmed.startsWith(NO_INFO_MARKER)) { noInfo = true; pending = trimmed.slice(NO_INFO_MARKER.length).trimStart(); stripLead = !pending; }
-          if (pending) { sent = true; controller.enqueue(encoder.encode(pending)); }
+          if (pending) controller.enqueue(encoder.encode(pending));
         }
         if (!decided && pending.trim() && !pending.trim().startsWith(NO_INFO_MARKER.slice(0, pending.trim().length))) {
           controller.enqueue(encoder.encode(pending));
         }
         ok = true;
-      } catch (err) {
-        if (!gone) {
-          reportAiError("Chat asistent za goste", err);
-          controller.enqueue(encoder.encode((sent ? "\n\n" : "") + (UNAVAILABLE[lang] ?? UNAVAILABLE.EN)));
-        }
+      } catch {
+        controller.enqueue(encoder.encode("Sorry, something went wrong. Please try again."));
       } finally {
-        if (!gone) controller.close();
+        controller.close();
       }
     },
   });

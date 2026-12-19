@@ -1,6 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
-import { reportAiError } from "@/lib/ai-alert";
 
 const LANGUAGES = ["BS", "DE", "TR", "IT"] as const;
 
@@ -84,22 +83,16 @@ Rules:
 Sections to translate:
 ${JSON.stringify(Object.fromEntries(sectionsToTranslate), null, 2)}`;
 
-  let translations: Record<string, Record<string, Record<string, string>>>;
-  try {
-    const response = await client.messages.create({
-      model: "claude-haiku-4-5-20251001",
-      max_tokens: 16000, // many sections × 4 languages — 4000 cut the JSON off
-      messages: [{ role: "user", content: prompt }],
-    });
+  const response = await client.messages.create({
+    model: "claude-haiku-4-5-20251001",
+    max_tokens: 16000, // many sections × 4 languages — 4000 cut the JSON off
+    messages: [{ role: "user", content: prompt }],
+  });
 
-    const text = response.content[0].type === "text" ? response.content[0].text : "";
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) throw new Error("No JSON in response");
-    translations = JSON.parse(jsonMatch[0]);
-  } catch (e) {
-    reportAiError("Prevod vodiča", e);
-    throw e;
-  }
+  const text = response.content[0].type === "text" ? response.content[0].text : "";
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new Error("No JSON in response");
+  const translations: Record<string, Record<string, Record<string, string>>> = JSON.parse(jsonMatch[0]);
 
   const upserts = [];
   for (const section of sections) {
